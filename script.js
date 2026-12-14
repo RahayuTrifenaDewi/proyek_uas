@@ -1,5 +1,5 @@
-// URL Web App Google Apps Script untuk kirim & ambil data pesanan
-const SHEET_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbwMCNuiP5wwVDoHYEXQCchCnYiMsfr8E68Luu8vYms5EFDX1byEdkpffMC2KA7OUbyCbw/exec";
+// URL Web App Google Apps Script untuk kirim, perbarui & ambil data pesanan
+const SHEET_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbz9hUFbHIQrCtCXjve6LMepR0Ne7TeBJQPWOSkcDrjoiesRRI6sx0RkpLKYhmovJ0Blsg/exec";
 
 // PIN akses Dashboard Admin
 const ADMIN_PIN = "22022008";
@@ -18,6 +18,15 @@ const defaultProducts = [
 let products = JSON.parse(localStorage.getItem('dbesto_products')) || defaultProducts;
 let orders = JSON.parse(localStorage.getItem('dbesto_orders')) || [];
 let cart = [];
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 function saveData() {
   localStorage.setItem('dbesto_products', JSON.stringify(products));
@@ -39,6 +48,25 @@ function kirimPesananKeSheet(orderData) {
   });
 }
 
+function updateStatusDiSheet(noFaktur, status) {
+  if (!SHEET_WEBHOOK_URL || !noFaktur) return;
+
+  fetch(SHEET_WEBHOOK_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      action: "updateStatus",
+      noFaktur: String(noFaktur).trim(),
+      status: String(status || "Baru").trim()
+    })
+  }).catch((err) => {
+    console.error("Gagal memperbarui status di Google Sheets:", err);
+  });
+}
+
 async function ambilPesananDariSheet() {
   if (!SHEET_WEBHOOK_URL) return [];
 
@@ -50,6 +78,85 @@ async function ambilPesananDariSheet() {
     console.error("Gagal mengambil data dari Google Sheets:", err);
     return [];
   }
+}
+
+// Cek Status Pesanan untuk Pelanggan
+async function cekStatusPesanan(event) {
+  event.preventDefault();
+  const inputEl = document.getElementById('track-invoice-input');
+  const resultEl = document.getElementById('track-order-result');
+  if (!inputEl || !resultEl) return;
+
+  const queryInvoice = inputEl.value.trim().toUpperCase();
+  if (!queryInvoice) return;
+
+  resultEl.innerHTML = '<p style="color:#666;">Mencari status pesanan...</p>';
+
+  const sheetOrders = await ambilPesananDariSheet();
+  const fromSheet = sheetOrders.find(
+    o => String(o.noFaktur || '').trim().toUpperCase() === queryInvoice
+  );
+
+  const localIndex = orders.findIndex(
+    o => String(o.invoice || '').trim().toUpperCase() === queryInvoice
+  );
+  const fromLocal = localIndex > -1 ? orders[localIndex] : null;
+
+  // Samakan status lokal jika ditemukan pembaruan di Google Sheets
+  if (fromSheet && fromLocal) {
+    const sheetStatus = fromSheet.status || 'Baru';
+    if (fromLocal.status !== sheetStatus) {
+      orders[localIndex].status = sheetStatus;
+      saveData();
+    }
+  }
+
+  const found = fromSheet
+    ? {
+        invoice: fromSheet.noFaktur,
+        name: fromSheet.pelanggan,
+        items: fromSheet.pesanan,
+        total: fromSheet.total,
+        status: fromSheet.status || 'Baru'
+      }
+    : fromLocal;
+
+  if (!found) {
+    resultEl.innerHTML = `
+      <div style="padding:12px; border-radius:8px; background:#fef2f2; color:#991b1b;">
+        Pesanan dengan nomor faktur <strong>${escapeHtml(queryInvoice)}</strong> tidak ditemukan. Pastikan penulisan nomor faktur sudah benar.
+      </div>
+    `;
+    return;
+  }
+
+  let badgeBg = '#fef3c7';
+  let badgeColor = '#92400e';
+  let keterangan = 'Pesanan baru diterima dan menunggu diproses.';
+
+  if (found.status === 'Diproses') {
+    badgeBg = '#dbeafe';
+    badgeColor = '#1e40af';
+    keterangan = "Pesanan sedang disiapkan di dapur D'BestO Cabang Lalamentik.";
+  } else if (found.status === 'Selesai') {
+    badgeBg = '#dcfce7';
+    badgeColor = '#166534';
+    keterangan = 'Pesanan sudah selesai diproses / siap diambil atau diterima.';
+  }
+
+  resultEl.innerHTML = `
+    <div style="padding:14px; border-radius:8px; border:1px solid #e5e7eb; background:#f9fafb;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div><strong>No. Faktur: ${escapeHtml(found.invoice)}</strong> — ${escapeHtml(found.name)}</div>
+        <span style="padding:4px 10px; border-radius:999px; font-weight:bold; background:${badgeBg}; color:${badgeColor};">
+          ${escapeHtml(found.status)}
+        </span>
+      </div>
+      <p style="margin:8px 0 4px;"><strong>Menu:</strong> ${escapeHtml(found.items)}</p>
+      <p style="margin:0 0 6px;"><strong>Total:</strong> Rp ${Number(found.total || 0).toLocaleString('id-ID')}</p>
+      <small style="color:#555;">${escapeHtml(keterangan)}</small>
+    </div>
+  `;
 }
 
 // Render Katalog Menu
@@ -65,12 +172,12 @@ function renderMenu(category = 'Semua') {
     card.innerHTML = `
       ${item.bestSeller ? '<span class="badge-bestseller">★ Best Seller</span>' : ''}
       <div>
-        <small style="color:#888">${item.category}</small>
-        <h3>${item.name}</h3>
-        <p>${item.desc}</p>
+        <small style="color:#888">${escapeHtml(item.category)}</small>
+        <h3>${escapeHtml(item.name)}</h3>
+        <p>${escapeHtml(item.desc)}</p>
       </div>
       <div>
-        <div class="menu-price">Rp ${item.price.toLocaleString('id-ID')}</div>
+        <div class="menu-price">Rp ${Number(item.price).toLocaleString('id-ID')}</div>
         <div class="menu-stock">Stok tersedia: <strong>${item.stock}</strong></div>
         <button class="btn-primary full-width" onclick="addToCart(${item.id})" ${item.stock <= 0 ? 'disabled' : ''}>
           ${item.stock > 0 ? '+ Tambah ke Keranjang' : 'Stok Habis'}
@@ -90,6 +197,7 @@ function filterMenu(category, btn) {
 // Keranjang Belanja
 function addToCart(productId) {
   const product = products.find(p => p.id === productId);
+  if (!product) return;
   const existing = cart.find(c => c.id === productId);
 
   if (existing) {
@@ -104,7 +212,7 @@ function addToCart(productId) {
 function changeQty(productId, delta) {
   const index = cart.findIndex(c => c.id === productId);
   const product = products.find(p => p.id === productId);
-  if (index > -1) {
+  if (index > -1 && product) {
     const newQty = cart[index].qty + delta;
     if (newQty <= 0) cart.splice(index, 1);
     else if (newQty <= product.stock) cart[index].qty = newQty;
@@ -129,7 +237,7 @@ function updateCartUI() {
     totalPrice += subtotal;
     return `
       <div class="cart-item-row">
-        <div><strong>${item.name}</strong><br><small>Rp ${item.price.toLocaleString('id-ID')} x ${item.qty}</small></div>
+        <div><strong>${escapeHtml(item.name)}</strong><br><small>Rp ${Number(item.price).toLocaleString('id-ID')} x ${item.qty}</small></div>
         <div>
           <button type="button" onclick="changeQty(${item.id}, -1)">-</button>
           <span style="margin:0 6px;">${item.qty}</span>
@@ -159,9 +267,9 @@ function submitOrder(event) {
   event.preventDefault();
   if (cart.length === 0) return alert('Keranjang belanja masih kosong!');
 
-  const name = document.getElementById('cust-name').value;
-  const contact = document.getElementById('cust-contact').value;
-  const note = document.getElementById('cust-note').value || '-';
+  const name = document.getElementById('cust-name').value.trim();
+  const contact = document.getElementById('cust-contact').value.trim();
+  const note = document.getElementById('cust-note').value.trim() || '-';
   const method = document.getElementById('payment-method').value;
   const total = cart.reduce((sum, item) => sum + (item.price * item.qty), 0);
   const invoice = 'INV-' + Date.now().toString().slice(-6);
@@ -169,7 +277,7 @@ function submitOrder(event) {
   // Kurangi stok barang
   cart.forEach(cItem => {
     const prod = products.find(p => p.id === cItem.id);
-    if (prod) prod.stock -= cItem.qty;
+    if (prod) prod.stock = Math.max(0, prod.stock - cItem.qty);
   });
 
   const newOrder = {
@@ -194,17 +302,19 @@ function submitOrder(event) {
     pesanan: newOrder.items,
     catatan: newOrder.note,
     metode: newOrder.method,
-    total: newOrder.total
+    total: newOrder.total,
+    status: newOrder.status
   });
 
   // Tampilkan Struk Konfirmasi
   document.getElementById('receipt-details').innerHTML = `
-    <p style="margin:10px 0;"><strong>No. Faktur:</strong> ${invoice}</p>
-    <p><strong>Pemesan:</strong> ${name} (${contact})</p>
-    <p><strong>Pesanan:</strong> ${newOrder.items}</p>
-    <p><strong>Catatan:</strong> ${note}</p>
-    <p><strong>Metode Bayar:</strong> ${method}</p>
-    <p style="margin-top:8px; font-size:1.1rem;"><strong>Total: Rp ${total.toLocaleString('id-ID')}</strong></p>
+    <p style="margin:10px 0;"><strong>No. Faktur:</strong> ${escapeHtml(invoice)}</p>
+    <p><strong>Pemesan:</strong> ${escapeHtml(name)} (${escapeHtml(contact)})</p>
+    <p><strong>Pesanan:</strong> ${escapeHtml(newOrder.items)}</p>
+    <p><strong>Catatan:</strong> ${escapeHtml(note)}</p>
+    <p><strong>Metode Bayar:</strong> ${escapeHtml(method)}</p>
+    <p style="margin-top:8px; font-size:1.1rem;"><strong>Total: Rp ${Number(total).toLocaleString('id-ID')}</strong></p>
+    <p style="margin-top:6px; font-size:0.88rem; color:#555;">Simpan No. Faktur <strong>${escapeHtml(invoice)}</strong> untuk mengecek status pesanan Anda.</p>
   `;
 
   cart = [];
@@ -246,12 +356,44 @@ function switchView(view) {
   }
 }
 
+function perbaruiStatistikDashboard(sheetOrders = []) {
+  const mergedMap = new Map();
+
+  orders.forEach(o => {
+    const key = String(o.invoice || '').trim().toUpperCase();
+    if (key) mergedMap.set(key, Number(o.total) || 0);
+  });
+
+  sheetOrders.forEach(so => {
+    const key = String(so.noFaktur || '').trim().toUpperCase();
+    if (key && !mergedMap.has(key)) {
+      mergedMap.set(key, Number(so.total) || 0);
+    }
+  });
+
+  const totalOrdersCount = mergedMap.size;
+  let totalRevenue = 0;
+  mergedMap.forEach(val => {
+    totalRevenue += val;
+  });
+
+  const totalOrdersEl = document.getElementById('stat-total-orders');
+  const totalRevenueEl = document.getElementById('stat-total-revenue');
+  if (totalOrdersEl) totalOrdersEl.innerText = totalOrdersCount;
+  if (totalRevenueEl) totalRevenueEl.innerText = 'Rp ' + totalRevenue.toLocaleString('id-ID');
+}
+
 function renderSheetOrders(sheetOrders) {
   const orderTbody = document.getElementById('admin-orders-tbody');
   if (!orderTbody) return;
 
-  const existingInvoices = new Set(orders.map(o => o.invoice));
-  const extraSheetOrders = sheetOrders.filter(so => so.noFaktur && !existingInvoices.has(so.noFaktur));
+  const existingInvoices = new Set(
+    orders.map(o => String(o.invoice || '').trim().toUpperCase())
+  );
+  const extraSheetOrders = (sheetOrders || []).filter(so => {
+    const inv = String(so.noFaktur || '').trim().toUpperCase();
+    return inv && !existingInvoices.has(inv);
+  });
 
   if (extraSheetOrders.length === 0) return;
 
@@ -260,25 +402,44 @@ function renderSheetOrders(sheetOrders) {
   }
 
   extraSheetOrders.forEach(so => {
+    const cleanInvoice = String(so.noFaktur).trim();
+    const currentStatus = so.status || 'Baru';
     const tr = document.createElement('tr');
+    tr.dataset.invoice = cleanInvoice;
     tr.innerHTML = `
-      <td><strong>${so.noFaktur}</strong></td>
-      <td>${so.pelanggan}<br><small>${so.kontak}</small></td>
-      <td>${so.pesanan}<br><small>Catatan: ${so.catatan}</small></td>
+      <td><strong>${escapeHtml(cleanInvoice)}</strong></td>
+      <td>${escapeHtml(so.pelanggan || '-')}<br><small>${escapeHtml(so.kontak || '-')}</small></td>
+      <td>${escapeHtml(so.pesanan || '-')}<br><small>Catatan: ${escapeHtml(so.catatan || '-')}</small></td>
       <td>Rp ${Number(so.total || 0).toLocaleString('id-ID')}</td>
-      <td>${so.metode}</td>
-      <td>${so.status || 'Baru'}</td>
+      <td>${escapeHtml(so.metode || '-')}</td>
+      <td>
+        <select class="sheet-status-select">
+          <option value="Baru" ${currentStatus === 'Baru' ? 'selected' : ''}>Baru</option>
+          <option value="Diproses" ${currentStatus === 'Diproses' ? 'selected' : ''}>Diproses</option>
+          <option value="Selesai" ${currentStatus === 'Selesai' ? 'selected' : ''}>Selesai</option>
+        </select>
+      </td>
     `;
+
+    const selectEl = tr.querySelector('.sheet-status-select');
+    if (selectEl) {
+      selectEl.addEventListener('change', function () {
+        handleSheetOrderStatusChange(cleanInvoice, this.value);
+      });
+    }
+
     orderTbody.appendChild(tr);
   });
 }
 
+function handleSheetOrderStatusChange(invoice, newStatus) {
+  updateStatusDiSheet(invoice, newStatus);
+}
+
 // Render Dashboard Admin
 function renderAdminDashboard() {
-  // Hitung Statistik
-  document.getElementById('stat-total-orders').innerText = orders.length;
-  const revenue = orders.reduce((sum, o) => sum + o.total, 0);
-  document.getElementById('stat-total-revenue').innerText = 'Rp ' + revenue.toLocaleString('id-ID');
+  // Hitung statistik awal dari data lokal
+  perbaruiStatistikDashboard([]);
 
   // Render Tabel Pesanan
   const orderTbody = document.getElementById('admin-orders-tbody');
@@ -286,11 +447,11 @@ function renderAdminDashboard() {
     ? '<tr><td colspan="6" style="text-align:center;">Belum ada pesanan masuk.</td></tr>'
     : orders.map((o, idx) => `
       <tr>
-        <td><strong>${o.invoice}</strong></td>
-        <td>${o.name}<br><small>${o.contact}</small></td>
-        <td>${o.items}<br><small>Catatan: ${o.note}</small></td>
-        <td>Rp ${o.total.toLocaleString('id-ID')}</td>
-        <td>${o.method}</td>
+        <td><strong>${escapeHtml(o.invoice)}</strong></td>
+        <td>${escapeHtml(o.name)}<br><small>${escapeHtml(o.contact)}</small></td>
+        <td>${escapeHtml(o.items)}<br><small>Catatan: ${escapeHtml(o.note)}</small></td>
+        <td>Rp ${Number(o.total || 0).toLocaleString('id-ID')}</td>
+        <td>${escapeHtml(o.method)}</td>
         <td>
           <select onchange="updateOrderStatus(${idx}, this.value)">
             <option value="Baru" ${o.status === 'Baru' ? 'selected' : ''}>Baru</option>
@@ -305,9 +466,9 @@ function renderAdminDashboard() {
   const stockTbody = document.getElementById('admin-stock-tbody');
   stockTbody.innerHTML = products.map(p => `
     <tr>
-      <td><strong>${p.name}</strong></td>
-      <td>${p.category}</td>
-      <td>Rp ${p.price.toLocaleString('id-ID')}</td>
+      <td><strong>${escapeHtml(p.name)}</strong></td>
+      <td>${escapeHtml(p.category)}</td>
+      <td>Rp ${Number(p.price || 0).toLocaleString('id-ID')}</td>
       <td class="${p.stock < 10 ? 'low-stock' : ''}">${p.stock} ${p.stock < 10 ? '(Menipis!)' : ''}</td>
       <td>
         <button onclick="adjustStock(${p.id}, 5)">+5 Stok</button>
@@ -316,8 +477,9 @@ function renderAdminDashboard() {
     </tr>
   `).join('');
 
-  // Muat pesanan dari Google Sheets yang berasal dari perangkat lain
+  // Muat pesanan dari Google Sheets yang berasal dari perangkat lain & perbarui statistik
   ambilPesananDariSheet().then(sheetOrders => {
+    perbaruiStatistikDashboard(sheetOrders);
     if (sheetOrders.length > 0) {
       renderSheetOrders(sheetOrders);
     }
@@ -325,8 +487,12 @@ function renderAdminDashboard() {
 }
 
 function updateOrderStatus(index, newStatus) {
-  orders[index].status = newStatus;
+  const targetOrder = orders[index];
+  if (!targetOrder) return;
+
+  targetOrder.status = newStatus;
   saveData();
+  updateStatusDiSheet(targetOrder.invoice, newStatus);
 }
 
 function adjustStock(productId, amount) {

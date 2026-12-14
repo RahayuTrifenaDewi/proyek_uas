@@ -40,6 +40,25 @@
 
     <!-- Katalog Menu -->
     <section id="menu-grid" class="menu-grid"></section>
+
+    <!-- Cek Status Pesanan -->
+    <section id="order-tracker-section" class="admin-panel" style="margin-top: 24px;">
+      <h3>Cek Status Pesanan</h3>
+      <p style="color: #666; font-size: 0.9rem; margin-bottom: 12px;">
+        Masukkan Nomor Faktur (contoh: <strong>INV-454534</strong>) untuk melihat apakah pesanan masih <em>Baru</em>, <em>Diproses</em>, atau <em>Selesai</em>.
+      </p>
+      <form onsubmit="cekStatusPesanan(event)" style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <input
+          type="text"
+          id="track-invoice-input"
+          placeholder="Masukkan No. Faktur (INV-...)"
+          required
+          style="flex: 1; min-width: 200px; padding: 10px; border: 1px solid #ccc; border-radius: 6px;"
+        >
+        <button type="submit" class="btn-primary">Cek Status</button>
+      </form>
+      <div id="track-order-result" style="margin-top: 14px;"></div>
+    </section>
   </main>
 
   <!-- TAMPILAN 2: DASHBOARD ADMIN -->
@@ -144,7 +163,7 @@
     <div class="modal-content receipt-box">
       <h3>✅ Pesanan Berhasil Dibuat!</h3>
       <div id="receipt-details"></div>
-      <button class="btn-primary full-width" onclick="closeReceipt()">Selesai</button>
+      <button type="button" class="btn-primary full-width" onclick="closeReceipt()">Selesai</button>
     </div>
   </div>
 
