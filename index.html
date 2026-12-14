@@ -14,6 +14,7 @@
     </div>
     <nav class="nav-actions">
       <button id="btn-customer-mode" class="nav-btn active" onclick="switchView('customer')">Mode Pelanggan</button>
+      <button id="btn-tracker-modal" class="nav-btn" onclick="toggleTrackerModal()">Cek Status</button>
       <button id="btn-admin-mode" class="nav-btn" onclick="switchView('admin')">Dashboard Admin</button>
       <button id="btn-cart" class="cart-btn" onclick="toggleCart()">
         🛒 Keranjang (<span id="cart-count">0</span>)
@@ -40,25 +41,6 @@
 
     <!-- Katalog Menu -->
     <section id="menu-grid" class="menu-grid"></section>
-
-    <!-- Cek Status Pesanan -->
-    <section id="order-tracker-section" class="admin-panel" style="margin-top: 24px;">
-      <h3>Cek Status Pesanan</h3>
-      <p style="color: #666; font-size: 0.9rem; margin-bottom: 12px;">
-        Masukkan Nomor Faktur (contoh: <strong>INV-454534</strong>) untuk melihat apakah pesanan masih <em>Baru</em>, <em>Diproses</em>, atau <em>Selesai</em>.
-      </p>
-      <form onsubmit="cekStatusPesanan(event)" style="display: flex; gap: 8px; flex-wrap: wrap;">
-        <input
-          type="text"
-          id="track-invoice-input"
-          placeholder="Masukkan No. Faktur (INV-...)"
-          required
-          style="flex: 1; min-width: 200px; padding: 10px; border: 1px solid #ccc; border-radius: 6px;"
-        >
-        <button type="submit" class="btn-primary">Cek Status</button>
-      </form>
-      <div id="track-order-result" style="margin-top: 14px;"></div>
-    </section>
   </main>
 
   <!-- TAMPILAN 2: DASHBOARD ADMIN -->
@@ -120,6 +102,28 @@
       </div>
     </section>
   </main>
+
+  <!-- MODAL CEK STATUS PESANAN -->
+  <div id="tracker-modal" class="modal hidden">
+    <div class="modal-content">
+      <span class="close-btn" onclick="toggleTrackerModal()">&times;</span>
+      <h3>Cek Status Pesanan</h3>
+      <p style="color: #666; font-size: 0.9rem; margin-bottom: 12px;">
+        Masukkan Nomor Faktur (contoh: <strong>INV-454534</strong>) untuk melihat apakah pesanan masih <em>Baru</em>, <em>Diproses</em>, atau <em>Selesai</em>.
+      </p>
+      <form onsubmit="cekStatusPesanan(event)" style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <input
+          type="text"
+          id="track-invoice-input"
+          placeholder="Masukkan No. Faktur (INV-...)"
+          required
+          style="flex: 1; min-width: 180px; padding: 10px; border: 1px solid #ccc; border-radius: 6px;"
+        >
+        <button type="submit" class="btn-primary">Cek Status</button>
+      </form>
+      <div id="track-order-result" style="margin-top: 14px;"></div>
+    </div>
+  </div>
 
   <!-- MODAL KERANJANG & FORMULIR PEMESANAN -->
   <div id="cart-modal" class="modal hidden">

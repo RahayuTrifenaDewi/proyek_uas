@@ -80,6 +80,17 @@ async function ambilPesananDariSheet() {
   }
 }
 
+function toggleTrackerModal() {
+  const modal = document.getElementById('tracker-modal');
+  if (!modal) return;
+  modal.classList.toggle('hidden');
+
+  if (!modal.classList.contains('hidden')) {
+    const inputEl = document.getElementById('track-invoice-input');
+    if (inputEl) inputEl.focus();
+  }
+}
+
 // Cek Status Pesanan untuk Pelanggan
 async function cekStatusPesanan(event) {
   event.preventDefault();
@@ -102,7 +113,6 @@ async function cekStatusPesanan(event) {
   );
   const fromLocal = localIndex > -1 ? orders[localIndex] : null;
 
-  // Samakan status lokal jika ditemukan pembaruan di Google Sheets
   if (fromSheet && fromLocal) {
     const sheetStatus = fromSheet.status || 'Baru';
     if (fromLocal.status !== sheetStatus) {
@@ -391,7 +401,6 @@ function renderSheetOrders(sheetOrders) {
     orders.map(o => String(o.invoice || '').trim().toUpperCase())
   );
 
-  // Hanya tampilkan pesanan dari Sheet yang belum ada di orders lokal dan belum "Selesai"
   const activeSheetOrders = (sheetOrders || []).filter(so => {
     const inv = String(so.noFaktur || '').trim().toUpperCase();
     const st = String(so.status || 'Baru').trim();
@@ -469,7 +478,6 @@ function handleSheetOrderStatusChange(invoice, newStatus, selectEl) {
 function renderAdminDashboard() {
   perbaruiStatistikDashboard([]);
 
-  // Hanya tampilkan pesanan lokal yang statusnya bukan "Selesai"
   const activeLocalOrders = orders
     .map((order, originalIndex) => ({ order, originalIndex }))
     .filter(item => String(item.order.status || 'Baru').trim() !== 'Selesai');
@@ -494,7 +502,6 @@ function renderAdminDashboard() {
       </tr>
     `).join('');
 
-  // Render Tabel Stok
   const stockTbody = document.getElementById('admin-stock-tbody');
   stockTbody.innerHTML = products.map(p => `
     <tr>
@@ -509,7 +516,6 @@ function renderAdminDashboard() {
     </tr>
   `).join('');
 
-  // Muat pesanan dari Google Sheets yang berasal dari perangkat lain & perbarui statistik
   ambilPesananDariSheet().then(sheetOrders => {
     perbaruiStatistikDashboard(sheetOrders);
     if (sheetOrders.length > 0) {
