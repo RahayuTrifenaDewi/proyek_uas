@@ -1,3 +1,9 @@
+// URL Web App Google Apps Script untuk kirim & ambil data pesanan
+const SHEET_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbykvmaxeyuHqRLKKGM-p7419cuzt1fL0ztcVbmmfCM74FofHoJO9XPob89Etl-LdvOIYw/exec";
+
+// PIN akses Dashboard Admin
+const ADMIN_PIN = "22022008";
+
 // Data awal menu D'BestO Cabang Lalamentik
 const defaultProducts = [
   { id: 1, name: "Ayam Ekstra", category: "Ayam Goreng", price: 18000, stock: 30, bestSeller: true, desc: "Ayam goreng ukuran ekstra renyah khas D'BestO dengan bumbu meresap." },
@@ -16,6 +22,34 @@ let cart = [];
 function saveData() {
   localStorage.setItem('dbesto_products', JSON.stringify(products));
   localStorage.setItem('dbesto_orders', JSON.stringify(orders));
+}
+
+function kirimPesananKeSheet(orderData) {
+  if (!SHEET_WEBHOOK_URL) return;
+
+  fetch(SHEET_WEBHOOK_URL, {
+    method: "POST",
+    mode: "no-cors",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(orderData)
+  }).catch((err) => {
+    console.error("Gagal mengirim ke Google Sheets:", err);
+  });
+}
+
+async function ambilPesananDariSheet() {
+  if (!SHEET_WEBHOOK_URL) return [];
+
+  try {
+    const response = await fetch(SHEET_WEBHOOK_URL);
+    const result = await response.json();
+    return Array.isArray(result.orders) ? result.orders : [];
+  } catch (err) {
+    console.error("Gagal mengambil data dari Google Sheets:", err);
+    return [];
+  }
 }
 
 // Render Katalog Menu
@@ -152,6 +186,17 @@ function submitOrder(event) {
   orders.unshift(newOrder);
   saveData();
 
+  // Kirim pesanan ke Google Sheets
+  kirimPesananKeSheet({
+    noFaktur: newOrder.invoice,
+    pelanggan: newOrder.name,
+    kontak: newOrder.contact,
+    pesanan: newOrder.items,
+    catatan: newOrder.note,
+    metode: newOrder.method,
+    total: newOrder.total
+  });
+
   // Tampilkan Struk Konfirmasi
   document.getElementById('receipt-details').innerHTML = `
     <p style="margin:10px 0;"><strong>No. Faktur:</strong> ${invoice}</p>
@@ -174,8 +219,6 @@ function submitOrder(event) {
 function closeReceipt() {
   document.getElementById('receipt-modal').classList.add('hidden');
 }
-
-const ADMIN_PIN = "22022008";
 
 function switchView(view) {
   const custView = document.getElementById('customer-view');
@@ -201,6 +244,33 @@ function switchView(view) {
     btnAdmin.classList.add('active');
     renderAdminDashboard();
   }
+}
+
+function renderSheetOrders(sheetOrders) {
+  const orderTbody = document.getElementById('admin-orders-tbody');
+  if (!orderTbody) return;
+
+  const existingInvoices = new Set(orders.map(o => o.invoice));
+  const extraSheetOrders = sheetOrders.filter(so => so.noFaktur && !existingInvoices.has(so.noFaktur));
+
+  if (extraSheetOrders.length === 0) return;
+
+  if (orders.length === 0 && orderTbody.querySelector('td[colspan]')) {
+    orderTbody.innerHTML = '';
+  }
+
+  extraSheetOrders.forEach(so => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><strong>${so.noFaktur}</strong></td>
+      <td>${so.pelanggan}<br><small>${so.kontak}</small></td>
+      <td>${so.pesanan}<br><small>Catatan: ${so.catatan}</small></td>
+      <td>Rp ${Number(so.total || 0).toLocaleString('id-ID')}</td>
+      <td>${so.metode}</td>
+      <td>${so.status || 'Baru'}</td>
+    `;
+    orderTbody.appendChild(tr);
+  });
 }
 
 // Render Dashboard Admin
@@ -245,6 +315,13 @@ function renderAdminDashboard() {
       </td>
     </tr>
   `).join('');
+
+  // Muat pesanan dari Google Sheets yang berasal dari perangkat lain
+  ambilPesananDariSheet().then(sheetOrders => {
+    if (sheetOrders.length > 0) {
+      renderSheetOrders(sheetOrders);
+    }
+  });
 }
 
 function updateOrderStatus(index, newStatus) {
