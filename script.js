@@ -4,6 +4,9 @@ const SHEET_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbz9hUFbHIQrCt
 // PIN akses Dashboard Admin
 const ADMIN_PIN = "22022008";
 
+// Interval auto-cek status (dalam milidetik, 5000 = 5 detik)
+const POLL_INTERVAL_MS = 5000;
+
 // Data awal menu D'BestO Cabang Lalamentik
 const defaultProducts = [
   { id: 1, name: "Ayam Ekstra", category: "Ayam Goreng", price: 18000, stock: 30, bestSeller: true, desc: "Ayam goreng ukuran ekstra renyah khas D'BestO dengan bumbu meresap." },
@@ -18,6 +21,11 @@ const defaultProducts = [
 let products = JSON.parse(localStorage.getItem('dbesto_products')) || defaultProducts;
 let orders = JSON.parse(localStorage.getItem('dbesto_orders')) || [];
 let cart = [];
+
+// State pelacakan status otomatis
+let trackedInvoice = "";
+let lastRenderedStatus = "";
+let statusPollTimer = null;
 
 function escapeHtml(value) {
   return String(value ?? '')
@@ -71,7 +79,7 @@ async function ambilPesananDariSheet() {
   if (!SHEET_WEBHOOK_URL) return [];
 
   try {
-    const response = await fetch(SHEET_WEBHOOK_URL);
+    const response = await fetch(SHEET_WEBHOOK_URL, { cache: "no-store" });
     const result = await response.json();
     return Array.isArray(result.orders) ? result.orders : [];
   } catch (err) {
@@ -80,36 +88,80 @@ async function ambilPesananDariSheet() {
   }
 }
 
-function toggleTrackerModal() {
-  const modal = document.getElementById('tracker-modal');
-  if (!modal) return;
-  modal.classList.toggle('hidden');
-
-  if (!modal.classList.contains('hidden')) {
-    const inputEl = document.getElementById('track-invoice-input');
-    if (inputEl) inputEl.focus();
+function stopStatusPolling() {
+  if (statusPollTimer) {
+    clearInterval(statusPollTimer);
+    statusPollTimer = null;
   }
 }
 
-// Cek Status Pesanan untuk Pelanggan
-async function cekStatusPesanan(event) {
-  event.preventDefault();
-  const inputEl = document.getElementById('track-invoice-input');
+function startStatusPolling(invoice) {
+  stopStatusPolling();
+  trackedInvoice = String(invoice || '').trim().toUpperCase();
+  if (!trackedInvoice) return;
+
+  statusPollTimer = setInterval(() => {
+    muatStatusFaktur(trackedInvoice, { silent: true });
+  }, POLL_INTERVAL_MS);
+}
+
+function renderStatusCard(found, isLivePolling = false) {
   const resultEl = document.getElementById('track-order-result');
-  if (!inputEl || !resultEl) return;
+  if (!resultEl) return;
 
-  const queryInvoice = inputEl.value.trim().toUpperCase();
-  if (!queryInvoice) return;
+  let badgeBg = '#fef3c7';
+  let badgeColor = '#92400e';
+  let keterangan = 'Pesanan baru diterima dan menunggu diproses.';
 
-  resultEl.innerHTML = '<p style="color:#666;">Mencari status pesanan...</p>';
+  if (found.status === 'Diproses') {
+    badgeBg = '#dbeafe';
+    badgeColor = '#1e40af';
+    keterangan = "Pesanan sedang disiapkan di dapur D'BestO Cabang Lalamentik.";
+  } else if (found.status === 'Selesai') {
+    badgeBg = '#dcfce7';
+    badgeColor = '#166534';
+    keterangan = 'Pesanan sudah selesai diproses / siap diambil atau diterima.';
+  }
+
+  const liveNote = isLivePolling && found.status !== 'Selesai'
+    ? ' • Pemantauan otomatis aktif (tiap 5 detik)'
+    : found.status === 'Selesai'
+      ? ' • Pesanan selesai'
+      : '';
+
+  resultEl.innerHTML = `
+    <div style="padding:14px; border-radius:8px; border:1px solid #e5e7eb; background:#f9fafb;">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+        <div><strong>No. Faktur: ${escapeHtml(found.invoice)}</strong> — ${escapeHtml(found.name)}</div>
+        <span style="padding:4px 10px; border-radius:999px; font-weight:bold; background:${badgeBg}; color:${badgeColor};">
+          ${escapeHtml(found.status)}
+        </span>
+      </div>
+      <p style="margin:8px 0 4px;"><strong>Menu:</strong> ${escapeHtml(found.items)}</p>
+      <p style="margin:0 0 6px;"><strong>Total:</strong> Rp ${Number(found.total || 0).toLocaleString('id-ID')}</p>
+      <small style="color:#555;">${escapeHtml(keterangan + liveNote)}</small>
+    </div>
+  `;
+}
+
+async function muatStatusFaktur(queryInvoice, { silent = false } = {}) {
+  const resultEl = document.getElementById('track-order-result');
+  if (!resultEl) return;
+
+  const cleanQuery = String(queryInvoice || '').trim().toUpperCase();
+  if (!cleanQuery) return;
+
+  if (!silent) {
+    resultEl.innerHTML = '<p style="color:#666;">Mencari status pesanan...</p>';
+  }
 
   const sheetOrders = await ambilPesananDariSheet();
   const fromSheet = sheetOrders.find(
-    o => String(o.noFaktur || '').trim().toUpperCase() === queryInvoice
+    o => String(o.noFaktur || '').trim().toUpperCase() === cleanQuery
   );
 
   const localIndex = orders.findIndex(
-    o => String(o.invoice || '').trim().toUpperCase() === queryInvoice
+    o => String(o.invoice || '').trim().toUpperCase() === cleanQuery
   );
   const fromLocal = localIndex > -1 ? orders[localIndex] : null;
 
@@ -132,41 +184,59 @@ async function cekStatusPesanan(event) {
     : fromLocal;
 
   if (!found) {
-    resultEl.innerHTML = `
-      <div style="padding:12px; border-radius:8px; background:#fef2f2; color:#991b1b;">
-        Pesanan dengan nomor faktur <strong>${escapeHtml(queryInvoice)}</strong> tidak ditemukan. Pastikan penulisan nomor faktur sudah benar.
-      </div>
-    `;
+    if (!silent) {
+      stopStatusPolling();
+      resultEl.innerHTML = `
+        <div style="padding:12px; border-radius:8px; background:#fef2f2; color:#991b1b;">
+          Pesanan dengan nomor faktur <strong>${escapeHtml(cleanQuery)}</strong> tidak ditemukan. Pastikan penulisan nomor faktur sudah benar.
+        </div>
+      `;
+    }
     return;
   }
 
-  let badgeBg = '#fef3c7';
-  let badgeColor = '#92400e';
-  let keterangan = 'Pesanan baru diterima dan menunggu diproses.';
-
-  if (found.status === 'Diproses') {
-    badgeBg = '#dbeafe';
-    badgeColor = '#1e40af';
-    keterangan = "Pesanan sedang disiapkan di dapur D'BestO Cabang Lalamentik.";
-  } else if (found.status === 'Selesai') {
-    badgeBg = '#dcfce7';
-    badgeColor = '#166534';
-    keterangan = 'Pesanan sudah selesai diproses / siap diambil atau diterima.';
+  if (silent && found.status === lastRenderedStatus) {
+    return;
   }
 
-  resultEl.innerHTML = `
-    <div style="padding:14px; border-radius:8px; border:1px solid #e5e7eb; background:#f9fafb;">
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-        <div><strong>No. Faktur: ${escapeHtml(found.invoice)}</strong> — ${escapeHtml(found.name)}</div>
-        <span style="padding:4px 10px; border-radius:999px; font-weight:bold; background:${badgeBg}; color:${badgeColor};">
-          ${escapeHtml(found.status)}
-        </span>
-      </div>
-      <p style="margin:8px 0 4px;"><strong>Menu:</strong> ${escapeHtml(found.items)}</p>
-      <p style="margin:0 0 6px;"><strong>Total:</strong> Rp ${Number(found.total || 0).toLocaleString('id-ID')}</p>
-      <small style="color:#555;">${escapeHtml(keterangan)}</small>
-    </div>
-  `;
+  lastRenderedStatus = found.status;
+  renderStatusCard(found, true);
+
+  if (found.status === 'Selesai') {
+    stopStatusPolling();
+  }
+}
+
+// Cek Status Pesanan untuk Pelanggan & Mulai Auto-Polling
+async function cekStatusPesanan(event) {
+  event.preventDefault();
+  const inputEl = document.getElementById('track-invoice-input');
+  if (!inputEl) return;
+
+  const queryInvoice = inputEl.value.trim().toUpperCase();
+  if (!queryInvoice) return;
+
+  lastRenderedStatus = "";
+  await muatStatusFaktur(queryInvoice, { silent: false });
+  startStatusPolling(queryInvoice);
+}
+
+function toggleTrackerModal() {
+  const modal = document.getElementById('tracker-modal');
+  if (!modal) return;
+  modal.classList.toggle('hidden');
+
+  if (!modal.classList.contains('hidden')) {
+    const inputEl = document.getElementById('track-invoice-input');
+    if (inputEl) {
+      inputEl.focus();
+      if (inputEl.value.trim()) {
+        startStatusPolling(inputEl.value.trim().toUpperCase());
+      }
+    }
+  } else {
+    stopStatusPolling();
+  }
 }
 
 // Render Katalog Menu
@@ -353,6 +423,7 @@ function switchView(view) {
     btnAdmin.classList.remove('active');
     renderMenu();
   } else {
+    stopStatusPolling();
     const inputPin = prompt("Masukkan PIN Admin:");
     if (inputPin !== ADMIN_PIN) {
       alert("PIN salah! Akses Dashboard Admin khusus pengelola.");
