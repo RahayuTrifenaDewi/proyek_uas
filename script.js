@@ -1,5 +1,5 @@
 // URL Web App Google Apps Script untuk kirim & ambil data pesanan
-const SHEET_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbykvmaxeyuHqRLKKGM-p7419cuzt1fL0ztcVbmmfCM74FofHoJO9XPob89Etl-LdvOIYw/exec";
+const SHEET_WEBHOOK_URL = "https://script.google.com/macros/s/AKfycbwMCNuiP5wwVDoHYEXQCchCnYiMsfr8E68Luu8vYms5EFDX1byEdkpffMC2KA7OUbyCbw/exec";
 
 // PIN akses Dashboard Admin
 const ADMIN_PIN = "22022008";
