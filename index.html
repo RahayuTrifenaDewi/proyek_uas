@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>D'BestO Online Ordering - Cabang Lalamentik</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Navigasi Utama -->
+  <header class="navbar">
+    <div class="brand">
+      <h1>D'BestO <span class="badge-cabang">Cabang Lalamentik</span></h1>
+    </div>
+    <nav class="nav-actions">
+      <button id="btn-customer-mode" class="nav-btn active" onclick="switchView('customer')">Mode Pelanggan</button>
+      <button id="btn-admin-mode" class="nav-btn" onclick="switchView('admin')">Dashboard Admin</button>
+      <button id="btn-cart" class="cart-btn" onclick="toggleCart()">
+        🛒 Keranjang (<span id="cart-count">0</span>)
+      </button>
+    </nav>
+  </header>
+
+  <!-- TAMPILAN 1: MODE PELANGGAN -->
+  <main id="customer-view" class="container">
+    <!-- Hero Section -->
+    <section class="hero">
+      <h2>Pesan Makanan Favoritmu!</h2>
+      <p>Nikmati ayam goreng renyah, burger, dan steak favorit dari D'BestO Cabang Lalamentik. Cepat, praktis, tanpa antre.</p>
+    </section>
+
+    <!-- Filter Kategori -->
+    <section class="filter-bar">
+      <button class="filter-btn active" onclick="filterMenu('Semua', this)">Semua Menu</button>
+      <button class="filter-btn" onclick="filterMenu('Ayam Goreng', this)">Ayam Goreng</button>
+      <button class="filter-btn" onclick="filterMenu('Burger', this)">Burger</button>
+      <button class="filter-btn" onclick="filterMenu('Steak', this)">Steak</button>
+      <button class="filter-btn" onclick="filterMenu('Minuman', this)">Minuman & Tambahan</button>
+    </section>
+
+    <!-- Katalog Menu -->
+    <section id="menu-grid" class="menu-grid"></section>
+  </main>
+
+  <!-- TAMPILAN 2: DASHBOARD ADMIN -->
+  <main id="admin-view" class="container hidden">
+    <h2>Dashboard Admin - D'BestO Lalamentik</h2>
+    
+    <!-- Ringkasan Laporan Penjualan -->
+    <section class="stats-grid">
+      <div class="stat-card">
+        <h4>Total Pesanan</h4>
+        <p id="stat-total-orders">0</p>
+      </div>
+      <div class="stat-card">
+        <h4>Total Pendapatan</h4>
+        <p id="stat-total-revenue">Rp 0</p>
+      </div>
+      <div class="stat-card">
+        <h4>Produk Terlaris</h4>
+        <p>Ayam Ekstra</p>
+      </div>
+    </section>
+
+    <!-- Tabel Manajemen Pesanan Masuk -->
+    <section class="admin-panel">
+      <h3>Daftar Pesanan Masuk</h3>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>No. Faktur</th>
+              <th>Pelanggan</th>
+              <th>Pesanan</th>
+              <th>Total</th>
+              <th>Metode</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="admin-orders-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Tabel Pengelolaan Stok Barang -->
+    <section class="admin-panel">
+      <h3>Pengelolaan Stok Barang</h3>
+      <div class="table-responsive">
+        <table>
+          <thead>
+            <tr>
+              <th>Nama Produk</th>
+              <th>Kategori</th>
+              <th>Harga</th>
+              <th>Sisa Stok</th>
+              <th>Aksi Stok</th>
+            </tr>
+          </thead>
+          <tbody id="admin-stock-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL KERANJANG & FORMULIR PEMESANAN -->
+  <div id="cart-modal" class="modal hidden">
+    <div class="modal-content">
+      <span class="close-btn" onclick="toggleCart()">&times;</span>
+      <h3>Keranjang & Formulir Pemesanan</h3>
+      
+      <div id="cart-items-list" class="cart-items"></div>
+      <div class="cart-total">Total Bayar: <strong id="cart-total-price">Rp 0</strong></div>
+
+      <form id="checkout-form" onsubmit="submitOrder(event)">
+        <label>Nama Pemesan:</label>
+        <input type="text" id="cust-name" required placeholder="Masukkan nama Anda">
+
+        <label>Nomor WhatsApp / Meja:</label>
+        <input type="text" id="cust-contact" required placeholder="Contoh: 0821xxxx / Meja 4">
+
+        <label>Catatan Pesanan (Opsional):</label>
+        <input type="text" id="cust-note" placeholder="Contoh: Saus pedas lebih banyak">
+
+        <label>Metode Pembayaran:</label>
+        <select id="payment-method" onchange="toggleQrisPreview()">
+          <option value="Tunai">Tunai (Bayar di Kasir)</option>
+          <option value="QRIS">QRIS (Scan Kode QR)</option>
+        </select>
+
+        <!-- Simulasi QRIS -->
+        <div id="qris-box" class="qris-box hidden">
+          <p><strong>Scan QRIS D'BestO Cabang Lalamentik</strong></p>
+          <div class="qr-placeholder">[ KODE QRIS SIMULASI ]</div>
+          <small>Silakan lakukan pembayaran lalu klik Konfirmasi Pesanan.</small>
+        </div>
+
+        <button type="submit" class="btn-primary full-width">Konfirmasi Pesanan</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL KONFIRMASI PESANAN BERHASIL -->
+  <div id="receipt-modal" class="modal hidden">
+    <div class="modal-content receipt-box">
+      <h3>✅ Pesanan Berhasil Dibuat!</h3>
+      <div id="receipt-details"></div>
+      <button class="btn-primary full-width" onclick="closeReceipt()">Selesai</button>
+    </div>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
