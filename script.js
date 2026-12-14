@@ -390,19 +390,26 @@ function renderSheetOrders(sheetOrders) {
   const existingInvoices = new Set(
     orders.map(o => String(o.invoice || '').trim().toUpperCase())
   );
-  const extraSheetOrders = (sheetOrders || []).filter(so => {
+
+  // Hanya tampilkan pesanan dari Sheet yang belum ada di orders lokal dan belum "Selesai"
+  const activeSheetOrders = (sheetOrders || []).filter(so => {
     const inv = String(so.noFaktur || '').trim().toUpperCase();
-    return inv && !existingInvoices.has(inv);
+    const st = String(so.status || 'Baru').trim();
+    return inv && !existingInvoices.has(inv) && st !== 'Selesai';
   });
 
-  if (extraSheetOrders.length === 0) return;
+  if (activeSheetOrders.length === 0) return;
 
-  if (orders.length === 0 && orderTbody.querySelector('td[colspan]')) {
+  if (orderTbody.querySelector('td[colspan]')) {
     orderTbody.innerHTML = '';
   }
 
-  extraSheetOrders.forEach(so => {
+  activeSheetOrders.forEach(so => {
     const cleanInvoice = String(so.noFaktur).trim();
+    if (orderTbody.querySelector(`tr[data-invoice="${CSS.escape(cleanInvoice)}"]`)) {
+      return;
+    }
+
     const currentStatus = so.status || 'Baru';
     const tr = document.createElement('tr');
     tr.dataset.invoice = cleanInvoice;
@@ -424,7 +431,7 @@ function renderSheetOrders(sheetOrders) {
     const selectEl = tr.querySelector('.sheet-status-select');
     if (selectEl) {
       selectEl.addEventListener('change', function () {
-        handleSheetOrderStatusChange(cleanInvoice, this.value);
+        handleSheetOrderStatusChange(cleanInvoice, this.value, this);
       });
     }
 
@@ -432,21 +439,46 @@ function renderSheetOrders(sheetOrders) {
   });
 }
 
-function handleSheetOrderStatusChange(invoice, newStatus) {
-  updateStatusDiSheet(invoice, newStatus);
+function handleSheetOrderStatusChange(invoice, newStatus, selectEl) {
+  const cleanInvoice = String(invoice || '').trim();
+  if (!cleanInvoice) return;
+
+  updateStatusDiSheet(cleanInvoice, newStatus);
+
+  const localIdx = orders.findIndex(
+    o => String(o.invoice || '').trim().toUpperCase() === cleanInvoice.toUpperCase()
+  );
+  if (localIdx > -1) {
+    orders[localIdx].status = newStatus;
+    saveData();
+  }
+
+  if (newStatus === 'Selesai') {
+    const row = selectEl ? selectEl.closest('tr') : null;
+    if (row) {
+      row.remove();
+    }
+    const orderTbody = document.getElementById('admin-orders-tbody');
+    if (orderTbody && orderTbody.children.length === 0) {
+      orderTbody.innerHTML = '<tr><td colspan="6" style="text-align:center;">Belum ada pesanan aktif.</td></tr>';
+    }
+  }
 }
 
 // Render Dashboard Admin
 function renderAdminDashboard() {
-  // Hitung statistik awal dari data lokal
   perbaruiStatistikDashboard([]);
 
-  // Render Tabel Pesanan
+  // Hanya tampilkan pesanan lokal yang statusnya bukan "Selesai"
+  const activeLocalOrders = orders
+    .map((order, originalIndex) => ({ order, originalIndex }))
+    .filter(item => String(item.order.status || 'Baru').trim() !== 'Selesai');
+
   const orderTbody = document.getElementById('admin-orders-tbody');
-  orderTbody.innerHTML = orders.length === 0
-    ? '<tr><td colspan="6" style="text-align:center;">Belum ada pesanan masuk.</td></tr>'
-    : orders.map((o, idx) => `
-      <tr>
+  orderTbody.innerHTML = activeLocalOrders.length === 0
+    ? '<tr><td colspan="6" style="text-align:center;">Belum ada pesanan aktif.</td></tr>'
+    : activeLocalOrders.map(({ order: o, originalIndex: idx }) => `
+      <tr data-invoice="${escapeHtml(o.invoice)}">
         <td><strong>${escapeHtml(o.invoice)}</strong></td>
         <td>${escapeHtml(o.name)}<br><small>${escapeHtml(o.contact)}</small></td>
         <td>${escapeHtml(o.items)}<br><small>Catatan: ${escapeHtml(o.note)}</small></td>
@@ -493,6 +525,7 @@ function updateOrderStatus(index, newStatus) {
   targetOrder.status = newStatus;
   saveData();
   updateStatusDiSheet(targetOrder.invoice, newStatus);
+  renderAdminDashboard();
 }
 
 function adjustStock(productId, amount) {
