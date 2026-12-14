@@ -175,7 +175,8 @@ function closeReceipt() {
   document.getElementById('receipt-modal').classList.add('hidden');
 }
 
-// Navigasi Mode Pelanggan vs Dashboard Admin
+const ADMIN_PIN = "22022008";
+
 function switchView(view) {
   const custView = document.getElementById('customer-view');
   const adminView = document.getElementById('admin-view');
@@ -189,6 +190,11 @@ function switchView(view) {
     btnAdmin.classList.remove('active');
     renderMenu();
   } else {
+    const inputPin = prompt("Masukkan PIN Admin:");
+    if (inputPin !== ADMIN_PIN) {
+      alert("PIN salah! Akses Dashboard Admin khusus pengelola.");
+      return;
+    }
     custView.classList.add('hidden');
     adminView.classList.remove('hidden');
     btnCust.classList.remove('active');
